@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sen uchun</title>
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#12060f;color:#ffe3f1;font-family:Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;cursor:pointer;touch-action:manipulation}
+#cap{position:fixed;left:0;right:0;top:68%;text-align:center;opacity:0;transition:opacity 1.5s;pointer-events:none}
+#cap small{font-size:18px}
+#cap div{font:clamp(48px,11vw,92px) 'Great Vibes',cursive;text-shadow:0 0 18px #ff4fa3}
+#snd{position:fixed;top:14px;right:14px;background:none;color:inherit;border:1px solid #ffffff55;border-radius:20px;padding:6px 14px;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap"><small>Sen uchun</small><div id="nm"></div></div>
+<button id="snd">Ovoz: o‘chiq</button>
+<script>
+// ===== ISMNI SHU YERDA O‘ZGARTIRING =====
+const ISM = new URLSearchParams(location.search).get('ism') || 'Hayotim ❤️';
+const SEVGI = 'Seni sevaman';
+// O‘zingizda bor qo‘shiqning to‘g‘ridan-to‘g‘ri mp3 havolasi (bo‘sh bo‘lsa, ichki ohang chaladi)
+const MUSIQA = '';
+
+const c = document.getElementById('c'), x = c.getContext('2d');
+const cap = document.getElementById('cap');
+document.getElementById('nm').textContent = ISM;
+
+const N = innerWidth < 700 ? 2600 : 4500;
+const rnd = (a=1,b=0) => b + Math.random()*(a-b);
+let W, H, S, scene = 0, start = 0, namePts = [], lovePts = [];
+let ox = 0, oy = 0, spin = 0, drag = null;
+
+const P = Array.from({length:N}, () => ({x:rnd(innerWidth), y:rnd(innerHeight), vx:0, vy:0}));
+const stars = Array.from({length:220}, () => [rnd(), rnd(), rnd(1.6,.3), rnd(6)]);
+
+function resize(){
+  const d = Math.min(devicePixelRatio||1, 2);
+  W = innerWidth; H = innerHeight;
+  c.width = W*d; c.height = H*d; x.setTransform(d,0,0,d,0,0);
+  S = Math.min(W, H);
+  makeName();
+}
+
+// Ismni nuqtalarga aylantirish
+function makeName(){
+  namePts = textPts(ISM); lovePts = textPts(SEVGI);
+}
+function textPts(txt){
+  const o = document.createElement('canvas'), g = o.getContext('2d');
+  o.width = W; o.height = H;
+  let f = Math.min(H*.3, 200);
+  g.font = f+"px 'Great Vibes', cursive";
+  const tw = g.measureText(txt).width;
+  if (tw > W*.85) f *= W*.85/tw;
+  g.font = f+"px 'Great Vibes', cursive";
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  g.fillText(txt, W/2, H/2);
+  const data = g.getImageData(0,0,W,H).data;
+  const pts = [];
+  for (let j=0;j<H;j+=2) for (let i=0;i<W;i+=2)
+    if (data[(j*W+i)*4+3] > 128) pts.push([i,j]);
+  return pts.sort(() => Math.random()-.5);
+}
+
+// Konvert
+function envelope(i){
+  const w = S*.55, h = w*.62, t = Math.random();
+  const L = -w/2, R = w/2, T = -h/2, B = h/2;
+  const lines = [[L,T,R,T],[R,T,R,B],[R,B,L,B],[L,B,L,T],[L,T,0,0],[R,T,0,0],[L,B,-w*.12,h*.1],[R,B,w*.12,h*.1]];
+  if (i % 9 === 0){ // yurakcha
+    const a = rnd(6.283), k = w*.0045*Math.sqrt(rnd());
+    return [16*Math.sin(a)**3*k, -(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))*k, '#ff6fb5'];
+  }
+  if (i % 4 === 0) return [rnd(R,L), rnd(B,T), '#7a2d5c'];
+  const l = lines[i % 8];
+  return [l[0]+(l[2]-l[0])*t, l[1]+(l[3]-l[1])*t, '#ffe6d2'];
+}
+let envPts;
+
+// Atirgul (3D nuqtalar)
+const rose = Array.from({length:N}, (_,i) => {
+  const k = i/N;
+  if (k < .72){ // gulbarglar
+    const layer = Math.floor(rnd(6)), v = Math.sqrt(rnd());
+    const a = Math.floor(rnd(5))*1.2566 + layer*.75 + rnd(.75,-.75);
+    const r = v*(.05+layer*.033)*(1+.08*Math.sin(a*5));
+    const y = -.22 - v*v*(.17-layer*.022) + layer*.012;
+    return [Math.cos(a)*r, y, Math.sin(a)*r, v>.9 ? '#ffb3da' : layer<3 ? '#d9146e' : '#ff3d9a'];
+  }
+  if (k < .84){ const t = rnd(); return [Math.sin(t*3)*.02+rnd(.006,-.006), -.2+t*.46, rnd(.006,-.006), '#4be0b0']; }
+  const side = i%2 ? 1 : -1, t = rnd(), wdt = Math.sin(t*3.1416)*.055;
+  return [side*t*.18, (side>0?.02:.1) - t*.07 + rnd(wdt,-wdt), rnd(.02,-.02), '#2fbf95'];
+});
+
+function target(i, t){
+  const cx = W/2, cy = H/2;
+  if (scene === 0){ const p = envPts[i]; return [cx+p[0], cy+p[1], p[2]]; }
+  if (scene === 1){ // aylanma halqa
+    const r = S*(.08 + (i%97)/97*.28), a = i*2.4 + t*(2.8 - r/S*4);
+    return [cx+Math.cos(a)*r, cy+Math.sin(a)*r*.38, i%7 ? '#ff2d8c' : '#ffc2e2'];
+  }
+  if (scene === 2 || scene === 3){
+    const pts = scene === 2 ? namePts : lovePts;
+    if (i < N*.92 && pts.length){ const p = pts[i % pts.length]; return [p[0], p[1], i%5 ? '#ff9fd0' : '#fff']; }
+    return [(i*137.5)%W, (i*71.3)%H, '#7a2d5c'];
+  }
+  const p = rose[i], a = t*.5 + spin, X = p[0]*Math.cos(a)+p[2]*Math.sin(a), Z = p[2]*Math.cos(a)-p[0]*Math.sin(a);
+  const k = Math.min(H*1.05, W*1.5)/(1+Z*.5);
+  return [cx+ox+X*k, H*.43+oy+p[1]*k, p[3]];
+}
+
+function draw(ms){
+  const t = ms/1000, e = t - start;
+  if (scene === 1 && e > 3.5){ scene = 2; start = t; }
+  else if (scene === 2 && e > 5){ scene = 3; start = t; }
+  else if (scene === 3 && e > 4.5){ scene = 4; start = t; cap.style.opacity = 1; }
+
+  x.globalCompositeOperation = 'source-over';
+  x.fillStyle = 'rgba(18,6,15,.35)'; x.fillRect(0,0,W,H);
+  x.globalCompositeOperation = 'lighter';
+
+  x.fillStyle = '#ffd9ec';
+  for (const s of stars){ x.globalAlpha = .25+.25*Math.sin(t*1.5+s[3]); x.fillRect(s[0]*W, s[1]*H, s[2], s[2]); }
+  x.globalAlpha = .85;
+
+  for (let i=0;i<N;i++){
+    const p = P[i], q = target(i,t);
+    p.vx = (p.vx + (q[0]-p.x)*.012)*.86;
+    p.vy = (p.vy + (q[1]-p.y)*.012)*.86;
+    p.x += p.vx; p.y += p.vy;
+    x.fillStyle = q[2];
+    x.fillRect(p.x + Math.sin(t*3+i)*.8, p.y + Math.cos(t*2+i)*.8, 1.7, 1.7);
+  }
+  x.globalAlpha = 1;
+
+  if (scene === 0){
+    x.globalCompositeOperation = 'source-over';
+    x.fillStyle = '#fff'; x.textAlign = 'center';
+    x.font = 'bold '+S*.055+'px sans-serif';
+    x.fillText('FOR YOU', W/2, H/2+S*.12);
+    x.font = '14px Georgia';
+    x.fillText('Ochish uchun bosing', W/2, H/2+S*.27);
+  }
+  requestAnimationFrame(draw);
+}
+
+function burst(){ for (const p of P){ p.vx += rnd(18,-18); p.vy += rnd(18,-18); } }
+
+c.addEventListener('pointerdown', ev => {
+  if (scene === 0){ scene = 1; start = performance.now()/1000; burst(); play(); }
+  else if (scene === 4){ drag = [ev.clientX, ev.clientY]; c.setPointerCapture(ev.pointerId); }
+});
+// Gulni barmoq yoki sichqoncha bilan harakatlantirish
+c.addEventListener('pointermove', ev => {
+  if (!drag) return;
+  const dx = ev.clientX-drag[0], dy = ev.clientY-drag[1];
+  ox += dx; oy += dy; spin += dx*.012;
+  drag = [ev.clientX, ev.clientY];
+});
+c.addEventListener('pointerup', () => drag = null);
+c.addEventListener('pointercancel', () => drag = null);
+
+// Romantik ohang (original, brauzerda yaratiladi)
+let ac, timer, n = 0, on = false;
+const song = MUSIQA ? new Audio(MUSIQA) : null;
+if (song) song.loop = true;
+const chords = [[220,262,330],[175,220,262],[262,330,392],[196,247,294]];
+function tone(f, delay, len, vol){
+  const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime+delay;
+  o.type = 'triangle'; o.frequency.value = f;
+  g.gain.setValueAtTime(.001, s);
+  g.gain.exponentialRampToValueAtTime(vol, s+.04);
+  g.gain.exponentialRampToValueAtTime(.001, s+len);
+  o.connect(g).connect(ac.destination); o.start(s); o.stop(s+len);
+}
+function bar(){
+  const k = chords[n++ % 4];
+  tone(k[0]/2, 0, 3, .09);
+  [0,1,2,1,2,1].forEach((j,i) => tone(k[j]*2, i*.45, 1.3, .07));
+}
+const btn = document.getElementById('snd');
+function play(){
+  if (on) return;
+  on = true; btn.textContent = 'Ovoz: yoqilgan';
+  if (song){ song.play().catch(stop); return; }
+  ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  bar(); timer = setInterval(bar, 2700);
+}
+function stop(){
+  on = false; btn.textContent = 'Ovoz: o‘chiq';
+  clearInterval(timer);
+  if (song) song.pause(); else if (ac) ac.suspend();
+}
+btn.onclick = () => on ? stop() : play();
+
+function init(){
+  resize();
+  const build = () => envPts = Array.from({length:N}, (_,i) => envelope(i));
+  build();
+  addEventListener('resize', () => { resize(); build(); });
+  requestAnimationFrame(draw);
+}
+// Shrift yuklanishini kutamiz (internet bo‘lmasa ham ishlaydi)
+Promise.race([document.fonts.load("100px 'Great Vibes'"), new Promise(r => setTimeout(r,2000))]).then(init, init);
+</script>
+</body>
+</html>
